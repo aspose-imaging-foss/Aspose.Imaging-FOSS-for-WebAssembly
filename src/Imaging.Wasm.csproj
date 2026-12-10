@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>enable</Nullable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <WasmBuildNative>false</WasmBuildNative>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../upstream/src/Aspose.Imaging.Foss/**/*.cs"
+             Exclude="../upstream/src/Aspose.Imaging.Foss/bin/**;../upstream/src/Aspose.Imaging.Foss/obj/**" />
+  </ItemGroup>
+</Project>
