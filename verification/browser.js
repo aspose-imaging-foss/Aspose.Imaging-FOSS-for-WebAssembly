@@ -1,3 +1,4 @@
+import { detectFormatInWorker, probeInWorker } from '/imaging-worker.js';
 import { detectFormat, probe, detectBlobFormat, probeBlob, detectStreamFormat, probeStream } from '/imaging.js';
 
 const formats = ['Unknown', 'Png', 'Jpeg', 'Gif', 'Bmp', 'WebP', 'Ico', 'Tiff',
@@ -169,6 +170,96 @@ async function checkStreamBuffering() {
     checkInfo(await probeStream(new Response(bytes).body), expected, 'Response body');
 }
 
+async function expectRejection(promise, reason) {
+    try {
+        await promise;
+    } catch (error) {
+        if (error === reason) return;
+        throw error;
+    }
+    throw new Error('Expected worker operation to reject');
+}
+
+async function checkPageDuringProbe() {
+    // After EOF the worker must walk every TIFF directory. Count page timers in this interval.
+    const pages = 32768;
+    const bytes = new Uint8Array(8 + pages * 6);
+    const view = new DataView(bytes.buffer);
+    bytes.set([73, 73, 42, 0, 8, 0, 0, 0]);
+    for (let offset = 8; offset + 6 < bytes.length; offset += 6) {
+        view.setUint32(offset + 2, offset + 6, true);
+    }
+    let timer;
+    let ticks = 0;
+    const stream = new ReadableStream({
+        start(c) { c.enqueue(bytes); },
+        pull(c) {
+            timer = setInterval(() => ticks++, 4);
+            c.close();
+        },
+    }, { highWaterMark: 0 });
+    try {
+        checkInfo(await probeInWorker(stream), ['Tiff', null, null, null, pages], 'Worker TIFF directories');
+        if (!ticks) throw new Error('Page timer stalled while probing TIFF directories');
+    } finally {
+        clearInterval(timer);
+    }
+}
+
+async function checkWorker(tiff) {
+    const expected = ['Tiff', 800, 600, 16, 1];
+    checkInfo(await probeInWorker(tiff), expected, 'Worker file');
+    const bytes = Uint8Array.of(255, 71, 73, 70, 56, 57, 97, 32, 0, 24, 0, 0, 0, 0, 255).subarray(1, 14);
+    const gif = ['Gif', 32, 24, null, null];
+    for (const input of [bytes, new Blob([bytes]), chunked(bytes, 1)]) {
+        checkInfo(await probeInWorker(input), gif, 'Worker GIF');
+    }
+    if (bytes.length !== 13 || await detectFormatInWorker(bytes) !== 'Gif') throw new Error('Worker byte detection');
+
+    const growable = new Uint8Array(new ArrayBuffer(bytes.length, { maxByteLength: 256 }));
+    growable.set(bytes);
+    checkInfo(await probeInWorker(growable), gif, 'Worker resizable buffer');
+
+    const signature = new Uint8Array(200);
+    signature.set([68, 73, 67, 77], 128);
+    const detectInput = chunked(signature, 66);
+    if (await detectFormatInWorker(detectInput) !== 'Dicom' || detectInput.locked)
+        throw new Error('Worker stream detection');
+    const tail = detectInput.getReader();
+    if ((await tail.read()).value.length !== 66) throw new Error('Worker consumed another signature chunk');
+    tail.releaseLock();
+
+    const reason = new Error('Stop this probe');
+    const before = new AbortController();
+    before.abort(reason);
+    let pulls = 0;
+    const untouched = new ReadableStream({ pull() { pulls++; } }, { highWaterMark: 0 });
+    await expectRejection(probeInWorker(untouched, { signal: before.signal }), reason);
+    if (untouched.locked || pulls) throw new Error('Pre-aborted probe touched the source');
+
+    const controller = new AbortController();
+    let cancelReason;
+    let started;
+    const reading = new Promise(resolve => { started = resolve; });
+    const stalled = new ReadableStream({
+        pull() { started(); },
+        cancel(value) { cancelReason = value; },
+    }, { highWaterMark: 0 });
+    const pending = expectRejection(probeInWorker(stalled, { signal: controller.signal }), reason);
+    await reading;
+    // The worker has asked for input. A page timer and an independent worker must still run.
+    const independent = probeInWorker(bytes);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    controller.abort(reason);
+    await pending;
+    if (stalled.locked || cancelReason !== reason) throw new Error('Aborted worker retained the stream');
+    checkInfo(await independent, gif, 'Independent worker');
+
+    const broken = new ReadableStream({ pull(c) { c.error(reason); } }, { highWaterMark: 0 });
+    await expectRejection(probeInWorker(broken), reason);
+    if (broken.locked) throw new Error('Failed worker retained the stream');
+}
+
 export async function verify() {
     const response = await fetch('/cases.tsv');
     if (!response.ok) throw new Error('Could not load the C# corpus');
@@ -200,5 +291,7 @@ export async function verify() {
         checkLargeFile(png, ['Png', 32, 24, 8, 3], 45 + 0xffffffff),
     ]);
     await checkBufferedReads(tiff);
+    await checkWorker(tiff);
+    await checkPageDuringProbe();
     return { count: rows.length, largeFiles };
 }

@@ -95,6 +95,16 @@ def main():
                     "format": "Tiff", "width": 800, "height": 600, "bitDepth": 16, "frameCount": 1
                 }:
                     raise RuntimeError("The file picker returned unexpected TIFF metadata")
+                # Dispatch in one browser task so the cancel always precedes the worker reply.
+                page.evaluate("""() => {
+                    document.querySelector('#image').dispatchEvent(new Event('change'));
+                    document.querySelector('#cancel').click();
+                }""")
+                page.wait_for_function("document.querySelector('#result').textContent === 'Cancelled'")
+                page.locator("#image").set_input_files(paths[1])
+                page.wait_for_function("document.querySelector('#result').textContent.includes('Png')")
+                if page.evaluate("performance.getEntriesByType('resource').some(r => r.name.includes('/_framework/'))"):
+                    raise RuntimeError("Demo loaded the WASM runtime on the page thread")
                 browser.close()
         finally:
             server.shutdown()

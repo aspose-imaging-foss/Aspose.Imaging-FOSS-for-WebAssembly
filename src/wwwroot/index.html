@@ -12,28 +12,43 @@
 <main>
     <h1>Image metadata</h1>
     <label for="image">Choose a local image</label>
-    <input id="image" type="file" disabled>
-    <pre id="result" role="status">Loading WebAssembly…</pre>
+    <input id="image" type="file">
+    <button id="cancel" type="button" disabled>Cancel</button>
+    <pre id="result" role="status">Ready</pre>
 </main>
 <script type="module">
+    import { probeInWorker } from './imaging-worker.js';
+
     const input = document.querySelector('#image');
     const result = document.querySelector('#result');
-    try {
-        const { probeBlob } = await import('./imaging.js');
-        input.disabled = false;
-        result.textContent = 'Ready';
-        input.onchange = async () => {
-            const file = input.files[0];
-            if (!file) return;
-            try {
-                const info = await probeBlob(file);
-                if (input.files[0] === file) result.textContent = JSON.stringify(info, null, 2);
-            } catch (error) {
-                if (input.files[0] === file) result.textContent = error.message;
+    const cancel = document.querySelector('#cancel');
+    let active;
+
+    cancel.onclick = () => active?.abort();
+    input.onchange = async () => {
+        active?.abort();
+        const file = input.files[0];
+        if (!file) {
+            active = undefined;
+            cancel.disabled = true;
+            result.textContent = 'Ready';
+            return;
+        }
+        const controller = new AbortController();
+        active = controller;
+        cancel.disabled = false;
+        result.textContent = 'Reading metadata…';
+        try {
+            const info = await probeInWorker(file, { signal: controller.signal });
+            if (active === controller) result.textContent = JSON.stringify(info, null, 2);
+        } catch (error) {
+            if (active === controller) result.textContent = controller.signal.aborted ? 'Cancelled' : error.message;
+        } finally {
+            if (active === controller) {
+                active = undefined;
+                cancel.disabled = true;
             }
-        };
-    } catch (error) {
-        result.textContent = error.message;
-    }
+        }
+    };
 </script>
 </html>
