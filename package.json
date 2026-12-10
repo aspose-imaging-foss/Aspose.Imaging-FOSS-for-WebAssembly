@@ -1,0 +1,27 @@
+{
+  "name": "aspose-imaging-foss-wasm",
+  "version": "0.1.0-dev.0",
+  "description": "Image format detection and metadata probing in the browser with .NET WebAssembly.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aspose-imaging-foss/Aspose.Imaging-FOSS-for-WebAssembly.git"
+  },
+  "type": "module",
+  "types": "./types/imaging.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types/imaging.d.ts",
+      "import": "./dist/imaging.js"
+    },
+    "./worker": {
+      "types": "./types/imaging-worker.d.ts",
+      "import": "./dist/imaging-worker.js"
+    }
+  },
+  "files": ["dist", "types"],
+  "scripts": {
+    "build": "node scripts/build-package.mjs",
+    "prepack": "npm run build"
+  }
+}

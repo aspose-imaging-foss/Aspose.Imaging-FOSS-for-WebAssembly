@@ -3,3 +3,6 @@
 /artifacts/
 /verification/reference/bin/
 /verification/reference/obj/
+/dist/
+/node_modules/
+/*.tgz

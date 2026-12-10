@@ -11,4 +11,11 @@
     <Compile Include="../upstream/src/Aspose.Imaging.Foss/**/*.cs"
              Exclude="../upstream/src/Aspose.Imaging.Foss/bin/**;../upstream/src/Aspose.Imaging.Foss/obj/**" />
   </ItemGroup>
+  <Target Name="CopyBrowserRuntimeNotices" AfterTargets="Publish" Condition="'$(IncludeRuntimeNotices)' == 'true'">
+    <ItemGroup>
+      <BrowserRuntime Include="@(ResolvedRuntimePack)" Condition="'%(ResolvedRuntimePack.NuGetPackageId)' == 'Microsoft.NETCore.App.Runtime.Mono.browser-wasm'" />
+    </ItemGroup>
+    <Copy SourceFiles="@(BrowserRuntime->'%(PackageDirectory)/LICENSE.TXT');@(BrowserRuntime->'%(PackageDirectory)/THIRD-PARTY-NOTICES.TXT')"
+          DestinationFolder="$(PublishDir)/runtime-notices" />
+  </Target>
 </Project>

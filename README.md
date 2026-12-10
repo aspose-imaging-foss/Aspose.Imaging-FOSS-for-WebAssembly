@@ -14,6 +14,47 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory artifacts/release/wwwro
 
 Open `http://127.0.0.1:8000/` and select an image. To embed the library, serve `imaging.js` alongside its published `_framework/` directory. The web server must serve `.wasm` as `application/wasm`.
 
+## npm package and TypeScript
+
+From the source checkout with its submodule initialized, use Node.js 22 or later, npm and the .NET 10 SDK to build the local archive.
+
+```sh
+mkdir -p artifacts
+npm pack --pack-destination artifacts
+```
+
+In the consuming application, install the archive and copy the packaged browser assets into the static site. The archive includes the WebAssembly runtime and TypeScript declarations for both entry points. Installation from the archive requires no .NET SDK.
+
+```sh
+npm install /path/to/aspose-imaging-foss-wasm-0.1.0-dev.0.tgz
+mkdir -p public/vendor/imaging
+cp -R node_modules/aspose-imaging-foss-wasm/dist/. public/vendor/imaging/
+```
+
+For a site served from `public/`, put this import map before the application’s first module script. If the site is mounted under a URL prefix, include that prefix in both URLs. Preserve the layout of `dist/` so that the loader can resolve its worker script and fingerprinted runtime files. Serve the JavaScript files as ES modules and the WASM files as `application/wasm`.
+
+```html
+<script type="importmap">
+{
+  "imports": {
+    "aspose-imaging-foss-wasm": "/vendor/imaging/imaging.js",
+    "aspose-imaging-foss-wasm/worker": "/vendor/imaging/imaging-worker.js"
+  }
+}
+</script>
+```
+
+```ts
+import type { ImageInfo } from 'aspose-imaging-foss-wasm';
+import { probeInWorker } from 'aspose-imaging-foss-wasm/worker';
+
+export function readImage(file: File, signal?: AbortSignal): Promise<ImageInfo> {
+    return probeInWorker(file, { signal });
+}
+```
+
+Use TypeScript with DOM types and package exports resolution (`NodeNext` or `Bundler`). When using a bundler with the import map above, keep both package specifiers external and copy the same static directory. The root entry point exposes the byte, Blob and stream APIs. The worker entry point loads the runtime inside the worker.
+
 ## Byte API
 
 ```js
@@ -100,6 +141,12 @@ The verifier also creates two sparse files larger than 4 GiB and selects them th
 
 With .NET SDK 10.0.114 and Chrome 157 on Linux, all 7,133 cases matched. The browser requested ten module and runtime assets totaling 4,588,792 bytes uncompressed. Compressing those assets individually with gzip level 9 gives an estimated 1,748,939 bytes. These figures exclude the test harness, corpus and demo page.
 
+To verify a packed archive, run the following command with Node.js, npm and the TypeScript compiler (`tsc`) on PATH. The verifier installs the archive offline in a temporary application, compiles in strict mode and exercises all eight public functions in Chrome. The application page and the runtime are served from separate directories.
+
+```sh
+artifacts/verification-env/bin/python verification/check-package.py artifacts/aspose-imaging-foss-wasm-0.1.0-dev.0.tgz
+```
+
 ## Porting stages
 
 | Stage | Deliverable | Acceptance check |
@@ -108,6 +155,6 @@ With .NET SDK 10.0.114 and Chrome 157 on Linux, all 7,133 cases matched. The bro
 | 2 (complete) | Random access to browser File and Blob inputs | Match byte results and verify bounded reads at large offsets. |
 | 3 (complete) | Forward-only ReadableStream input | Verify short chunks, EOF, read failures and buffering on multi-page images. |
 | 4 (complete) | Web Worker and cancellation | Keep the UI responsive and verify cancellation before and during probing. |
-| 5 | JavaScript package and TypeScript declarations | Install the package in a separate consumer and test runtime asset resolution. |
+| 5 (complete) | JavaScript package and TypeScript declarations | Install the package in a separate consumer and test runtime asset resolution. |
 | 6 | Size and performance tuning | Measure cold startup, repeat probes and memory alongside the TypeScript port. |
 | 7 | Cross-browser release verification | Run the corpus in Chromium, Firefox and WebKit and verify the distributable package. |
