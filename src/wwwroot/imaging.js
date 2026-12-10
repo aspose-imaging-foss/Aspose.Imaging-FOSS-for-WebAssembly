@@ -4,6 +4,7 @@ const runtime = await dotnet.create();
 const exports = await runtime.getAssemblyExports('Imaging.Wasm.dll');
 const bridge = exports.Imaging.Wasm.BrowserProbe;
 const formatNames = bridge.FormatNames();
+const signatureSize = 132;
 
 function checkBytes(bytes) {
     if (!(bytes instanceof Uint8Array)) {
@@ -14,7 +15,7 @@ function checkBytes(bytes) {
 export function detectFormat(bytes) {
     checkBytes(bytes);
     // Only the signature window needs to cross the JavaScript/.NET boundary.
-    return bridge.DetectFormat(bytes.subarray(0, 132));
+    return bridge.DetectFormat(bytes.subarray(0, signatureSize));
 }
 
 export function probe(bytes) {
@@ -58,7 +59,7 @@ runtime.setModuleImports('imaging.blob', {
 });
 
 export async function detectBlobFormat(blob) {
-    return bridge.DetectFormat(await readBytes(blob, 0, Math.min(blobLength(blob), 132)));
+    return bridge.DetectFormat(await readBytes(blob, 0, Math.min(blobLength(blob), signatureSize)));
 }
 
 export async function probeBlob(blob) {
@@ -70,4 +71,56 @@ export async function probeBlob(blob) {
     } catch (error) {
         throw source.error ?? error;
     }
+}
+
+async function* streamChunks(stream) {
+    const reader = ReadableStream.prototype.getReader.call(stream);
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) return;
+            // ArrayBuffer.isView also accepts chunks produced in a different window.
+            if (!ArrayBuffer.isView(value) || Object.prototype.toString.call(value) !== '[object Uint8Array]') {
+                throw new TypeError('Expected a stream of Uint8Array chunks.');
+            }
+            if (value.length) yield value;
+        }
+    } finally {
+        reader.releaseLock();
+    }
+}
+
+export async function detectStreamFormat(stream) {
+    const signature = new Uint8Array(signatureSize);
+    let used = 0;
+    for await (const chunk of streamChunks(stream)) {
+        const count = Math.min(chunk.length, signature.length - used);
+        signature.set(chunk.subarray(0, count), used);
+        used += count;
+        if (used === signature.length) break;
+    }
+    return detectFormat(signature.subarray(0, used));
+}
+
+export async function probeStream(stream) {
+    // Keep a stable snapshot even when a producer reuses its chunk buffers.
+    // Group tiny chunks so the number of Blob parts scales with bytes, not chunks.
+    const block = new Uint8Array(64 * 1024);
+    const parts = [];
+    let used = 0;
+    for await (const chunk of streamChunks(stream)) {
+        let offset = 0;
+        while (offset < chunk.length) {
+            const count = Math.min(chunk.length - offset, block.length - used);
+            block.set(chunk.subarray(offset, offset + count), used);
+            offset += count;
+            used += count;
+            if (used === block.length) {
+                parts.push(new Blob([block]));
+                used = 0;
+            }
+        }
+    }
+    if (used) parts.push(block.subarray(0, used));
+    return probeBlob(new Blob(parts));
 }

@@ -1,4 +1,4 @@
-import { detectFormat, probe, detectBlobFormat, probeBlob } from '/imaging.js';
+import { detectFormat, probe, detectBlobFormat, probeBlob, detectStreamFormat, probeStream } from '/imaging.js';
 
 const formats = ['Unknown', 'Png', 'Jpeg', 'Gif', 'Bmp', 'WebP', 'Ico', 'Tiff',
     'Psd', 'Emf', 'Wmf', 'Dicom', 'DjVu', 'Avif', 'Heic'];
@@ -73,6 +73,102 @@ async function checkReadFailure() {
     }
 }
 
+function chunked(bytes, chunkSize) {
+    let position = 0;
+    return new ReadableStream({
+        pull(controller) {
+            if (position === bytes.length) return controller.close();
+            const chunk = bytes.subarray(position, position + chunkSize);
+            position += chunk.length;
+            controller.enqueue(chunk);
+        },
+    }, { highWaterMark: 0 });
+}
+
+async function checkStreamLifetime() {
+    // A default reader takes whole chunks. Detection must leave subsequent chunks available.
+    let pulls = 0;
+    const signature = new Uint8Array(300);
+    signature.set([68, 73, 67, 77], 128);
+    const source = new ReadableStream({
+        pull(controller) {
+            if (++pulls === 1) controller.enqueue(signature);
+            else {
+                controller.enqueue(Uint8Array.of(42));
+                controller.close();
+            }
+        },
+    }, { highWaterMark: 0 });
+    if (await detectStreamFormat(source) !== 'Dicom' || pulls !== 1 || source.locked)
+        throw new Error('Detection read past the signature chunk or retained the reader');
+    const reader = source.getReader();
+    const tail = await reader.read();
+    reader.releaseLock();
+    if (tail.done || tail.value[0] !== 42) throw new Error('Unexpected stream remainder');
+
+    for (const read of [detectStreamFormat, probeStream]) {
+        const failure = new Error('Interrupted input');
+        let produced = false;
+        const broken = new ReadableStream({
+            pull(controller) {
+                if (produced) return controller.error(failure);
+                produced = true;
+                controller.enqueue(new Uint8Array(read === probeStream ? 150 : 3));
+            },
+        }, { highWaterMark: 0 });
+        let caught;
+        try { await read(broken); } catch (error) { caught = error; }
+        if (caught !== failure || broken.locked) throw new Error('Stream read error or lock lost');
+
+        const invalid = new ReadableStream({ start(c) { c.enqueue(new Int8Array(2)); c.close(); } });
+        caught = undefined;
+        try { await read(invalid); } catch (error) { caught = error; }
+        if (!(caught instanceof TypeError) || invalid.locked) throw new Error('Invalid stream chunk accepted');
+
+        const locked = chunked(new Uint8Array(1), 1);
+        const owner = locked.getReader();
+        caught = undefined;
+        try { await read(locked); } catch (error) { caught = error; }
+        if (!(caught instanceof TypeError) || !locked.locked) throw new Error('Existing reader lock lost');
+        owner.releaseLock();
+    }
+}
+
+async function checkStreamBuffering() {
+    // The first TIFF directory straddles a 64 KiB boundary and points back to the second.
+    const offset = 2 * 65536 - 1;
+    const bytes = new Uint8Array(offset + 18);
+    const view = new DataView(bytes.buffer);
+    bytes.set([73, 73, 42, 0]);
+    view.setUint32(4, offset, true);
+    view.setUint16(offset, 1, true);
+    view.setUint16(offset + 2, 256, true);
+    view.setUint16(offset + 4, 4, true);
+    view.setUint32(offset + 6, 1, true);
+    view.setUint32(offset + 10, 901, true);
+    view.setUint32(offset + 14, 16, true);
+    const expected = ['Tiff', 901, null, null, 2];
+    checkInfo(probe(bytes), expected, 'TIFF fixture');
+
+    for (const size of [4093, bytes.length]) {
+        const scratch = new Uint8Array(size);
+        let position = 0;
+        const stream = new ReadableStream({
+            start(controller) { controller.enqueue(new Uint8Array()); },
+            pull(controller) {
+                if (position === bytes.length) return controller.close();
+                const count = Math.min(size, bytes.length - position);
+                scratch.set(bytes.subarray(position, position + count));
+                position += count;
+                controller.enqueue(scratch.subarray(0, count));
+            },
+        }, { highWaterMark: 0 });
+        checkInfo(await probeStream(stream), expected, 'Forward-only TIFF');
+        if (stream.locked || position !== bytes.length) throw new Error('Incomplete TIFF stream');
+    }
+    checkInfo(await probeStream(new Response(bytes).body), expected, 'Response body');
+}
+
 export async function verify() {
     const response = await fetch('/cases.tsv');
     if (!response.ok) throw new Error('Could not load the C# corpus');
@@ -87,12 +183,17 @@ export async function verify() {
         for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.slice(2*i, 2*i+2), 16);
         const blob = new Blob([backing]).slice(1, -1);
         const file = new File([blob], 'sample.dat');
-        const detections = await Promise.all([detectFormat(bytes), detectBlobFormat(blob), detectBlobFormat(file)]);
+        const chunkSize = 1 + index % 19;
+        const detections = await Promise.all([detectFormat(bytes), detectBlobFormat(blob), detectBlobFormat(file),
+            detectStreamFormat(chunked(bytes, chunkSize))]);
         if (detections.some(value => value !== formats[detected])) throw new Error(`Detection at row ${index+1}`);
-        const infos = await Promise.all([probe(bytes), probeBlob(blob), probeBlob(file)]);
+        const infos = await Promise.all([probe(bytes), probeBlob(blob), probeBlob(file),
+            probeStream(chunked(bytes, chunkSize))]);
         for (const info of infos) checkInfo(info, expected, `C# row ${index+1}`);
     }
     await checkReadFailure();
+    await checkStreamLifetime();
+    await checkStreamBuffering();
     const [tiff, png] = document.querySelector('input').files;
     const largeFiles = await Promise.all([
         checkLargeFile(tiff, ['Tiff', 800, 600, 16, 1], 0xfffffff0),

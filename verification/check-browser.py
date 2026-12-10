@@ -105,7 +105,7 @@ def main():
         print(measurement)
     raw_size = sum(p.stat().st_size for p in resources)
     gzip_size = sum(len(gzip.compress(p.read_bytes(), compresslevel=9, mtime=0)) for p in resources)
-    print(f'{report["count"]} cases matched for bytes, Blob and File; {len(resources)} module/runtime assets: '
+    print(f'{report["count"]} cases matched for bytes, Blob, File and ReadableStream; {len(resources)} module/runtime assets: '
           f'{raw_size:,} bytes raw, {gzip_size:,} bytes with gzip -9 (estimated).')
 
 
