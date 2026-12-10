@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices.JavaScript;
 using System.Runtime.Versioning;
+using System.Threading.Tasks;
 using Aspose.Imaging.Foss;
 
 namespace Imaging.Wasm;
@@ -17,8 +18,21 @@ public static partial class BrowserProbe
 
     [JSExport]
     public static int[] Probe(byte[] bytes)
+        => Pack(ImageProbe.Probe(bytes));
+
+    [JSExport]
+    public static async Task<JSObject> ProbeBlob(JSObject source, double length)
     {
-        var info = ImageProbe.Probe(bytes);
+        using (source)
+        using (var stream = new BlobStream(source, checked((long)length)))
+            return UnpackInfo(Pack(await ImageProbe.ProbeAsync(stream)));
+    }
+
+    [JSImport("unpackInfo", "imaging.blob")]
+    private static partial JSObject UnpackInfo(int[] fields);
+
+    private static int[] Pack(ImageInfo info)
+    {
         return [(int)info.Format, info.Width ?? -1, info.Height ?? -1, info.BitDepth ?? -1, info.FrameCount ?? -1];
     }
 }

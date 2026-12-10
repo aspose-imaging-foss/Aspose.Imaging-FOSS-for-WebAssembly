@@ -19,7 +19,10 @@ export function detectFormat(bytes) {
 
 export function probe(bytes) {
     checkBytes(bytes);
-    const [format, width, height, bitDepth, frameCount] = bridge.Probe(bytes);
+    return unpackInfo(bridge.Probe(bytes));
+}
+
+function unpackInfo([format, width, height, bitDepth, frameCount]) {
     return {
         format: formatNames[format],
         width: width < 0 ? null : width,
@@ -27,4 +30,44 @@ export function probe(bytes) {
         bitDepth: bitDepth < 0 ? null : bitDepth,
         frameCount: frameCount < 0 ? null : frameCount,
     };
+}
+
+function blobLength(blob) {
+    // The native size getter also recognizes Blobs and Files from other realms.
+    const size = Object.getOwnPropertyDescriptor(Blob.prototype, 'size').get.call(blob);
+    if (!Number.isSafeInteger(size) || size < 0) throw new RangeError('Invalid Blob size.');
+    return size;
+}
+
+async function readBytes(blob, offset, count) {
+    const bytes = new Uint8Array(await blob.slice(offset, offset + count).arrayBuffer());
+    if (bytes.length !== count) throw new Error('Incomplete Blob range.');
+    return bytes;
+}
+
+runtime.setModuleImports('imaging.blob', {
+    unpackInfo,
+    async readRange(source, offset, count) {
+        try {
+            return { bytes: await readBytes(source.blob, offset, count) };
+        } catch (error) {
+            source.error = error;
+            throw error;
+        }
+    },
+});
+
+export async function detectBlobFormat(blob) {
+    return bridge.DetectFormat(await readBytes(blob, 0, Math.min(blobLength(blob), 132)));
+}
+
+export async function probeBlob(blob) {
+    const length = blobLength(blob);
+    // Each invocation owns a distinct interop handle, including probes of the same File.
+    const source = { blob };
+    try {
+        return await bridge.ProbeBlob(source, length);
+    } catch (error) {
+        throw source.error ?? error;
+    }
 }
