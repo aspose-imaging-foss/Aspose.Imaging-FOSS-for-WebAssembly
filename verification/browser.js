@@ -170,6 +170,26 @@ async function checkStreamBuffering() {
     checkInfo(await probeStream(new Response(bytes).body), expected, 'Response body');
 }
 
+function checkByteViewBounds() {
+    // The TIFF directory count fits inside each view. Its width entry is one byte short.
+    // Supplying the missing byte must change the result on either side of the copy cutoff.
+    for (const length of [65535, 65536, 65537]) {
+        const storage = new Uint8Array(length + 32);
+        const bytes = storage.subarray(7, 7 + length);
+        const view = new DataView(storage.buffer, bytes.byteOffset);
+        bytes.set([73, 73, 42, 0]);
+        const directory = length - 13;
+        view.setUint32(4, directory, true);
+        view.setUint16(directory, 1, true);
+        view.setUint16(directory + 2, 256, true);
+        view.setUint16(directory + 4, 4, true);
+        view.setUint32(directory + 6, 1, true);
+        view.setUint32(directory + 10, 901, true);
+        checkInfo(probe(bytes), ['Tiff', null, null, null, 1], 'Truncated byte view');
+        checkInfo(probe(storage.subarray(7, 8 + length)), ['Tiff', 901, null, null, 1], 'Complete byte view');
+    }
+}
+
 async function expectRejection(promise, reason) {
     try {
         await promise;
@@ -285,6 +305,7 @@ export async function verify() {
     await checkReadFailure();
     await checkStreamLifetime();
     await checkStreamBuffering();
+    checkByteViewBounds();
     const [tiff, png] = document.querySelector('input').files;
     const largeFiles = await Promise.all([
         checkLargeFile(tiff, ['Tiff', 800, 600, 16, 1], 0xfffffff0),

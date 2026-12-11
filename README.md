@@ -65,7 +65,7 @@ detectFormat(bytes); // "Gif"
 probe(bytes); // { format: "Gif", width: 32, height: 24, bitDepth: null, frameCount: null }
 ```
 
-The module initializes the runtime during import. Both functions then take a `Uint8Array` and return synchronously. Detection copies up to 132 signature bytes. Probing copies the supplied view into managed memory. Format names follow the C# enum, including `"Unknown"`. Each unavailable numeric field is `null`.
+The module initializes the runtime during import. Both functions then take a `Uint8Array` and return synchronously. Detection copies up to 132 signature bytes. Probing copies views up to 64 KiB into managed memory in one call. For larger views it reads requested ranges with a 16 KiB cache. Views backed by shared memory retain the single-copy behavior. Format names follow the C# enum, including `"Unknown"`. Each unavailable numeric field is `null`.
 
 ## File and Blob API
 
@@ -139,13 +139,15 @@ Worker checks cover all four input types, abort before startup, abort while wait
 
 The verifier also creates two sparse files larger than 4 GiB and selects them through a native file input. On a filesystem with sparse-file support they require only a few disk blocks. In Chrome 157 the TIFF directory was found with two reads totaling 174 bytes, and the PNG animation header with two reads totaling 152 bytes. A padded TIFF checks the full 16 KiB window, concurrent probes and a failed directory read.
 
-With .NET SDK 10.0.114 and Chrome 157 on Linux, all 7,133 cases matched. The browser requested ten module and runtime assets totaling 4,588,792 bytes uncompressed. Compressing those assets individually with gzip level 9 gives an estimated 1,748,939 bytes. These figures exclude the test harness, corpus and demo page.
+With .NET SDK 10.0.114 and Chrome 157 on Linux, all 7,133 cases matched. The browser requested ten module and runtime assets totaling 4,590,776 bytes uncompressed. Compressing those assets individually with gzip level 9 gives an estimated 1,749,460 bytes. These figures exclude the test harness, corpus and demo page.
 
 To verify a packed archive, run the following command with Node.js, npm and the TypeScript compiler (`tsc`) on PATH. The verifier installs the archive offline in a temporary application, compiles in strict mode and exercises all eight public functions in Chrome. The application page and the runtime are served from separate directories.
 
 ```sh
 artifacts/verification-env/bin/python verification/check-package.py artifacts/aspose-imaging-foss-wasm-0.1.0-dev.0.tgz
 ```
+
+The [browser benchmark](verification/performance/README.md) reports cold startup, transfer size, repeated byte probes and memory alongside the TypeScript port.
 
 ## Porting stages
 
@@ -156,5 +158,5 @@ artifacts/verification-env/bin/python verification/check-package.py artifacts/as
 | 3 (complete) | Forward-only ReadableStream input | Verify short chunks, EOF, read failures and buffering on multi-page images. |
 | 4 (complete) | Web Worker and cancellation | Keep the UI responsive and verify cancellation before and during probing. |
 | 5 (complete) | JavaScript package and TypeScript declarations | Install the package in a separate consumer and test runtime asset resolution. |
-| 6 | Size and performance tuning | Measure cold startup, repeat probes and memory alongside the TypeScript port. |
+| 6 (complete) | Size and performance tuning | Measure cold startup, repeat probes and memory alongside the TypeScript port. |
 | 7 | Cross-browser release verification | Run the corpus in Chromium, Firefox and WebKit and verify the distributable package. |

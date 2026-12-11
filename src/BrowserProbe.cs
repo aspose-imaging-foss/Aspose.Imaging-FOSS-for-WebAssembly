@@ -21,10 +21,18 @@ public static partial class BrowserProbe
         => Pack(ImageProbe.Probe(bytes));
 
     [JSExport]
+    public static int[] ProbeView(JSObject view, double length)
+    {
+        using (view)
+        using (var stream = new BrowserRangeStream(view, checked((long)length)))
+            return Pack(ImageProbe.Probe(stream));
+    }
+
+    [JSExport]
     public static async Task<JSObject> ProbeBlob(JSObject source, double length)
     {
         using (source)
-        using (var stream = new BlobStream(source, checked((long)length)))
+        using (var stream = new BrowserRangeStream(source, checked((long)length)))
             return UnpackInfo(Pack(await ImageProbe.ProbeAsync(stream)));
     }
 

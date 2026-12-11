@@ -20,7 +20,11 @@ export function detectFormat(bytes) {
 
 export function probe(bytes) {
     checkBytes(bytes);
-    return unpackInfo(bridge.Probe(bytes));
+    // Small views cross the bridge once. Large views stay in JS and supply requested ranges.
+    if (bytes.length <= 64 * 1024 || Object.prototype.toString.call(bytes.buffer) === '[object SharedArrayBuffer]') {
+        return unpackInfo(bridge.Probe(bytes));
+    }
+    return unpackInfo(bridge.ProbeView({ bytes }, bytes.length));
 }
 
 function unpackInfo([format, width, height, bitDepth, frameCount]) {
@@ -48,6 +52,10 @@ async function readBytes(blob, offset, count) {
 
 runtime.setModuleImports('imaging.blob', {
     unpackInfo,
+    readView(source, offset, count) {
+        const bytes = source.bytes;
+        return new Uint8Array(bytes.buffer, bytes.byteOffset + offset, count);
+    },
     async readRange(source, offset, count) {
         try {
             return { bytes: await readBytes(source.blob, offset, count) };
