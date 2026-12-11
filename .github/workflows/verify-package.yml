@@ -36,14 +36,37 @@ jobs:
           dotnet build verification/reference/Oracle.csproj -c Release
           dotnet verification/reference/bin/Release/net10.0/Oracle.dll upstream/tests/Aspose.Imaging.Foss.Tests/TestData > artifacts/reference.tsv
           npm pack --pack-destination artifacts
+          {
+            echo "Commit: $(git rev-parse HEAD)"
+            echo "C# submodule: $(git -C upstream rev-parse HEAD)"
+            . /etc/os-release
+            echo "Runner: $PRETTY_NAME ($(uname -m))"
+            echo ".NET SDK: $(dotnet --version)"
+            echo "Node.js: $(node --version)"
+            echo "npm: $(npm --version)"
+          } > artifacts/BUILDINFO.txt
           cd artifacts
-          sha256sum *.tgz reference.tsv > SHA256SUMS
+          sha256sum *.tgz reference.tsv BUILDINFO.txt > SHA256SUMS
+      - name: Check out the same revision in a clean directory
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          path: rebuild
+          submodules: true
+          persist-credentials: false
+      - name: Rebuild and compare the complete npm archives
+        working-directory: rebuild
+        run: |
+          mkdir -p artifacts
+          npm pack --pack-destination artifacts
+          cmp artifacts/*.tgz ../artifacts/*.tgz
       - uses: actions/upload-artifact@v7
         with:
           name: package-and-reference
           path: |
             artifacts/*.tgz
             artifacts/reference.tsv
+            artifacts/BUILDINFO.txt
             artifacts/SHA256SUMS
           if-no-files-found: error
 
@@ -105,9 +128,9 @@ jobs:
         run: |
           (cd artifacts && sha256sum --check --strict SHA256SUMS)
           mkdir verified
-          cp artifacts/*.tgz verified/
+          cp artifacts/*.tgz artifacts/BUILDINFO.txt verified/
           cd verified
-          sha256sum *.tgz > SHA256SUMS
+          sha256sum *.tgz BUILDINFO.txt > SHA256SUMS
       - uses: actions/upload-artifact@v7
         with:
           name: verified-package

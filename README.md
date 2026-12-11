@@ -163,15 +163,19 @@ The [browser benchmark](verification/performance/README.md) reports cold startup
 
 ## Continuous integration
 
-The [Verify WebAssembly package workflow](.github/workflows/verify-package.yml) runs on pull requests targeting `main`, pushes to `main`, and manual dispatch. The build job packs the module once and generates the reference corpus from the pinned C# submodule. Each browser job checks the SHA-256 digests of those two files, installs the archive into a separate TypeScript application, and runs the package and corpus tests.
+The [Verify WebAssembly package workflow](.github/workflows/verify-package.yml) runs on pull requests targeting `main`, pushes to `main`, and manual dispatch. The build job packs the module and generates the reference corpus from the pinned C# submodule. It then packs the same revision in a second clean checkout and compares the complete tarballs byte for byte before sending the first one to the browser jobs. Each browser job checks the SHA-256 digests of those two files, installs the archive into a separate TypeScript application, and runs the package and corpus tests.
 
-The build job uploads `package-and-reference` for the three browser jobs. Once all three pass, the final job checks the original digests and copies the same npm archive into a downloadable `verified-package` artifact with its SHA-256 checksum.
+The build job uploads `package-and-reference` for the three browser jobs. Once all three pass, the final job checks the original digests and copies the same npm archive into a downloadable `verified-package` artifact with its SHA-256 checksum and a `BUILDINFO.txt` recording the source revisions, runner and toolchain versions.
 
 To install that build, download `verified-package` from the Actions run for the desired commit and unzip it. From the extracted directory, verify the archive before installing it in your application.
 
 ```sh
 sha256sum --check SHA256SUMS
 ```
+
+To reproduce a package, check out the recorded commit with its submodule in a clean directory and use the recorded .NET SDK, Node.js and npm versions on the same platform. Run `npm pack` from the repository root and compare the tarball’s SHA-256 with the entry in the downloaded `SHA256SUMS`. The package build enables deterministic source paths so that the checkout location does not affect the managed assembly or its runtime fingerprint.
+
+The [stage 9 run](https://github.com/aspose-imaging-foss/Aspose.Imaging-FOSS-for-WebAssembly/actions/runs/48760495945) produced the first `verified-package` artifact.
 
 The [first hosted verification run](https://github.com/aspose-imaging-foss/Aspose.Imaging-FOSS-for-WebAssembly/actions/runs/48754771790) passed the build and all three browser jobs for commit `925437b`.
 
@@ -187,4 +191,5 @@ The [first hosted verification run](https://github.com/aspose-imaging-foss/Aspos
 | 6 (complete) | Size and performance tuning | Measure cold startup, repeat probes and memory alongside the TypeScript port. |
 | 7 (complete) | Cross-browser release verification | Run the corpus in Chromium, Firefox and WebKit and verify the distributable package. |
 | 8 (complete) | Continuous integration | Build one archive and run the installed-package and C# corpus checks on all three browser engines in CI. |
-| 9 | Verified package artifact | Offer the checksummed npm archive from the same run after all three browser jobs succeed. |
+| 9 (complete) | Verified package artifact | Offer the checksummed npm archive from the same run after all three browser jobs succeed. |
+| 10 | Reproducible package builds | Require identical npm archives from two clean checkouts of the same revision and record the build toolchain. |

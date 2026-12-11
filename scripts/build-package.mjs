@@ -10,7 +10,7 @@ const staging = mkdtempSync(join(artifacts, 'npm-'));
 try {
     // A fresh publish directory keeps fingerprints from previous builds out of the archive.
     execFileSync('dotnet', ['publish', 'src/Imaging.Wasm.csproj', '-c', 'Release',
-        '-p:IncludeRuntimeNotices=true', '-o', staging], { cwd: root, stdio: 'inherit' });
+        '-p:ContinuousIntegrationBuild=true', '-p:IncludeRuntimeNotices=true', '-o', staging], { cwd: root, stdio: 'inherit' });
     const site = join(staging, 'wwwroot');
     const payload = join(staging, 'dist');
     mkdirSync(payload);
