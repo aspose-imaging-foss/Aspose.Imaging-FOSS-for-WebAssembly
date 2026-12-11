@@ -1,0 +1,92 @@
+name: Verify WebAssembly package
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build package and C# reference
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - uses: actions/setup-dotnet@v5
+        id: sdk
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build the reference corpus and pack the module
+        env:
+          SDK_VERSION: ${{ steps.sdk.outputs.dotnet-version }}
+        run: |
+          dotnet new globaljson --sdk-version "$SDK_VERSION"
+          mkdir -p artifacts
+          dotnet build verification/reference/Oracle.csproj -c Release
+          dotnet verification/reference/bin/Release/net10.0/Oracle.dll upstream/tests/Aspose.Imaging.Foss.Tests/TestData > artifacts/reference.tsv
+          npm pack --pack-destination artifacts
+          cd artifacts
+          sha256sum *.tgz reference.tsv > SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-and-reference
+          path: |
+            artifacts/*.tgz
+            artifacts/reference.tsv
+            artifacts/SHA256SUMS
+          if-no-files-found: error
+
+  verify:
+    name: Verify ${{ matrix.engine }}
+    needs: build
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, firefox, webkit]
+    env:
+      ENGINE: ${{ matrix.engine }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: package-and-reference
+          path: artifacts
+      - name: Check package and corpus digests
+        working-directory: artifacts
+        run: sha256sum --check SHA256SUMS
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install verification tools
+        run: |
+          npm install --global typescript@5.9.3
+          python -m pip install -r verification/requirements.txt
+      - name: Install Playwright browser and system dependencies
+        if: matrix.engine != 'chromium'
+        run: python -m playwright install --with-deps "$ENGINE"
+      - name: Verify installed archive and compare metadata with C#
+        shell: bash
+        run: |
+          browser=()
+          if [[ "$ENGINE" == chromium ]]; then
+            browser=(--browser /usr/bin/google-chrome-stable)
+          fi
+          python verification/check-package.py artifacts/*.tgz --cases artifacts/reference.tsv --engine "$ENGINE" "${browser[@]}"

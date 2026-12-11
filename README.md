@@ -161,6 +161,12 @@ The release verification matrix for `0.1.0-dev.0` covers Chrome 157 (Chromium), 
 
 The [browser benchmark](verification/performance/README.md) reports cold startup, transfer size, repeated byte probes and memory alongside the TypeScript port.
 
+## Continuous integration
+
+The [Verify WebAssembly package workflow](.github/workflows/verify-package.yml) runs on pull requests targeting `main`, pushes to `main`, and manual dispatch. The build job packs the module once and generates the reference corpus from the pinned C# submodule. Each browser job checks the SHA-256 digests of those two files, installs the archive into a separate TypeScript application, and runs the package and corpus tests.
+
+The Actions run exposes one result per engine and a downloadable `package-and-reference` artifact containing the tested npm archive, reference TSV and checksums.
+
 ## Porting stages
 
 | Stage | Deliverable | Acceptance check |
@@ -172,3 +178,4 @@ The [browser benchmark](verification/performance/README.md) reports cold startup
 | 5 (complete) | JavaScript package and TypeScript declarations | Install the package in a separate consumer and test runtime asset resolution. |
 | 6 (complete) | Size and performance tuning | Measure cold startup, repeat probes and memory alongside the TypeScript port. |
 | 7 (complete) | Cross-browser release verification | Run the corpus in Chromium, Firefox and WebKit and verify the distributable package. |
+| 8 | Continuous integration | Build one archive and run the installed-package and C# corpus checks on all three browser engines in CI. |
