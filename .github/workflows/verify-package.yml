@@ -90,3 +90,26 @@ jobs:
             browser=(--browser /usr/bin/google-chrome-stable)
           fi
           python verification/check-package.py artifacts/*.tgz --cases artifacts/reference.tsv --engine "$ENGINE" "${browser[@]}"
+
+  verified-package:
+    name: Collect verified npm package
+    needs: [build, verify]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: package-and-reference
+          path: artifacts
+      - name: Collect the archive tested by the browser jobs
+        shell: bash
+        run: |
+          (cd artifacts && sha256sum --check --strict SHA256SUMS)
+          mkdir verified
+          cp artifacts/*.tgz verified/
+          cd verified
+          sha256sum *.tgz > SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: verified-package
+          path: verified/
+          if-no-files-found: error

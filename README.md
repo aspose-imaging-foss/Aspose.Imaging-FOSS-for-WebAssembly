@@ -165,7 +165,15 @@ The [browser benchmark](verification/performance/README.md) reports cold startup
 
 The [Verify WebAssembly package workflow](.github/workflows/verify-package.yml) runs on pull requests targeting `main`, pushes to `main`, and manual dispatch. The build job packs the module once and generates the reference corpus from the pinned C# submodule. Each browser job checks the SHA-256 digests of those two files, installs the archive into a separate TypeScript application, and runs the package and corpus tests.
 
-The Actions run exposes one result per engine and a downloadable `package-and-reference` artifact containing the tested npm archive, reference TSV and checksums.
+The build job uploads `package-and-reference` for the three browser jobs. Once all three pass, the final job checks the original digests and copies the same npm archive into a downloadable `verified-package` artifact with its SHA-256 checksum.
+
+To install that build, download `verified-package` from the Actions run for the desired commit and unzip it. From the extracted directory, verify the archive before installing it in your application.
+
+```sh
+sha256sum --check SHA256SUMS
+```
+
+The [first hosted verification run](https://github.com/aspose-imaging-foss/Aspose.Imaging-FOSS-for-WebAssembly/actions/runs/48754771790) passed the build and all three browser jobs for commit `925437b`.
 
 ## Porting stages
 
@@ -178,4 +186,5 @@ The Actions run exposes one result per engine and a downloadable `package-and-re
 | 5 (complete) | JavaScript package and TypeScript declarations | Install the package in a separate consumer and test runtime asset resolution. |
 | 6 (complete) | Size and performance tuning | Measure cold startup, repeat probes and memory alongside the TypeScript port. |
 | 7 (complete) | Cross-browser release verification | Run the corpus in Chromium, Firefox and WebKit and verify the distributable package. |
-| 8 | Continuous integration | Build one archive and run the installed-package and C# corpus checks on all three browser engines in CI. |
+| 8 (complete) | Continuous integration | Build one archive and run the installed-package and C# corpus checks on all three browser engines in CI. |
+| 9 | Verified package artifact | Offer the checksummed npm archive from the same run after all three browser jobs succeed. |
