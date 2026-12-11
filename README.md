@@ -121,7 +121,7 @@ A signal that is already aborted rejects the call before it acquires a reader or
 
 ## Browser verification
 
-The verifier uses Python 3, Playwright and a locally installed Chrome or Chromium. After publishing the app, run the following commands from the checkout root.
+The verifier uses Python 3 and Playwright. It defaults to Chromium, preferring a local Chromium or Google Chrome executable. After publishing the app, run the following commands from the checkout root.
 
 ```sh
 python3 -m venv artifacts/verification-env
@@ -131,7 +131,7 @@ dotnet verification/reference/bin/Release/net10.0/Oracle.dll upstream/tests/Aspo
 artifacts/verification-env/bin/python verification/check-browser.py artifacts/release/wwwroot artifacts/reference.tsv
 ```
 
-Pass `--browser /path/to/chrome` for a nonstandard installation. The verifier serves the published assets on loopback, starts a fresh headless browser, and compares detection and every metadata field with the pinned C# implementation across 7,133 cases for each of the four input types. The corpus includes malformed inputs, partial headers, animations, multipage documents and overlapping signatures.
+Select an engine with `--engine chromium`, `--engine firefox` or `--engine webkit`. Use the matching Playwright builds for Firefox and WebKit. Pass `--browser` to override the selected executable. The verifier serves the published assets on loopback, starts a fresh headless browser, and compares detection and every metadata field with the pinned C# implementation across 7,133 cases for each of the four input types. The corpus includes malformed inputs, partial headers, animations, multipage documents and overlapping signatures.
 
 The stream checks split corpus inputs into chunks of 1–19 bytes. Additional cases cover empty chunks, oversized chunks, reused buffers, reader locks and failures after a partial read. A two-page TIFF crosses a 64 KiB block boundary and points backward to its second directory.
 
@@ -141,11 +141,23 @@ The verifier also creates two sparse files larger than 4 GiB and selects them th
 
 With .NET SDK 10.0.114 and Chrome 157 on Linux, all 7,133 cases matched. The browser requested ten module and runtime assets totaling 4,590,776 bytes uncompressed. Compressing those assets individually with gzip level 9 gives an estimated 1,749,460 bytes. These figures exclude the test harness, corpus and demo page.
 
-To verify a packed archive, run the following command with Node.js, npm and the TypeScript compiler (`tsc`) on PATH. The verifier installs the archive offline in a temporary application, compiles in strict mode and exercises all eight public functions in Chrome. The application page and the runtime are served from separate directories.
+## Release archive verification
+
+Use Node.js, npm and the TypeScript compiler (`tsc`) on PATH. Build the C# reference TSV with the commands above. Install the Playwright browser builds and their host dependencies, then pack the library once. Run each engine against that same archive.
 
 ```sh
-artifacts/verification-env/bin/python verification/check-package.py artifacts/aspose-imaging-foss-wasm-0.1.0-dev.0.tgz
+artifacts/verification-env/bin/python -m playwright install --with-deps chromium firefox webkit
+npm pack --pack-destination artifacts
+for engine in chromium firefox webkit; do
+    artifacts/verification-env/bin/python verification/check-package.py \
+        artifacts/aspose-imaging-foss-wasm-0.1.0-dev.0.tgz \
+        --engine "$engine" --cases artifacts/reference.tsv || exit 1
+done
 ```
+
+For each engine the verifier installs the archive offline in a temporary application, compiles the consumer in strict TypeScript mode, and calls all eight public functions with the runtime served from a separate directory. The corpus and demo checks then use the installed package’s JavaScript and WASM assets. Omit `--cases` to run only the consumer check.
+
+The release verification matrix for `0.1.0-dev.0` covers Chrome 157 (Chromium), Firefox 159 and Playwright WebKit 27.2 on Linux. Each engine is checked against 7,133 C# cases for each of the four input types, plus the worker, cancellation and large-file checks.
 
 The [browser benchmark](verification/performance/README.md) reports cold startup, transfer size, repeated byte probes and memory alongside the TypeScript port.
 
@@ -159,4 +171,4 @@ The [browser benchmark](verification/performance/README.md) reports cold startup
 | 4 (complete) | Web Worker and cancellation | Keep the UI responsive and verify cancellation before and during probing. |
 | 5 (complete) | JavaScript package and TypeScript declarations | Install the package in a separate consumer and test runtime asset resolution. |
 | 6 (complete) | Size and performance tuning | Measure cold startup, repeat probes and memory alongside the TypeScript port. |
-| 7 | Cross-browser release verification | Run the corpus in Chromium, Firefox and WebKit and verify the distributable package. |
+| 7 (complete) | Cross-browser release verification | Run the corpus in Chromium, Firefox and WebKit and verify the distributable package. |

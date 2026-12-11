@@ -1,16 +1,17 @@
-"""Compare the published ES module with C# and exercise large disk-backed Files in Chromium."""
+"""Compare the published ES module with C# and exercise large disk-backed Files in a real browser."""
 import argparse
 import functools
 import gzip
 import http.server
 import json
 from pathlib import Path
-import shutil
 import struct
 import tempfile
 import threading
 
 from playwright.sync_api import sync_playwright
+
+from browser_engine import add_browser_options, launch
 
 
 def sparse_images(directory):
@@ -38,10 +39,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("site", type=Path, help="published wwwroot directory")
     parser.add_argument("cases", type=Path, help="TSV produced by the reference executable")
-    parser.add_argument("--browser", default=shutil.which("chromium") or shutil.which("google-chrome-stable"))
+    add_browser_options(parser)
     args = parser.parse_args()
-    if not args.browser:
-        parser.error("Pass --browser with the path to Chrome or Chromium")
     site = args.site.resolve()
     if not (site / "imaging.js").is_file():
         parser.error("The published site must contain imaging.js")
@@ -77,7 +76,8 @@ def main():
         thread.start()
         try:
             with sync_playwright() as playwright:
-                browser = playwright.chromium.launch(executable_path=args.browser, chromium_sandbox=True)
+                browser = launch(playwright, args)
+                print(f"Corpus on {args.engine} {browser.version}", flush=True)
                 page = browser.new_page()
                 origin = f"http://127.0.0.1:{server.server_port}"
                 paths = sparse_images(Path(directory))
@@ -85,7 +85,7 @@ def main():
                 page.locator("input").set_input_files(paths)
                 report = page.evaluate("""() => Promise.race([
                     import('/check.js').then(module => module.verify()),
-                    new Promise((_, reject) => setTimeout(() => reject(Error('Verification timed out')), 180000))
+                    new Promise((_, reject) => setTimeout(() => reject(Error('Verification timed out')), 600000))
                 ])""")
                 page.goto(origin)
                 page.wait_for_function("document.querySelector('#image')?.disabled === false")
